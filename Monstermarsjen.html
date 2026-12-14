@@ -1,0 +1,618 @@
+
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monstermarsjen</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101d18;color:#fff;font-family:Arial,sans-serif;overflow-x:hidden}
+button{font-family:inherit;cursor:pointer;border:0;font-weight:bold}
+#app{max-width:1200px;margin:auto;padding:12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+h1{margin:0;color:#a5ff65;font-size:clamp(24px,5vw,38px);text-shadow:2px 3px #254a27}
+.stats{display:flex;gap:9px;flex-wrap:wrap}
+.stat{background:#243b2e;border:2px solid #496b4d;border-radius:12px;padding:9px 13px;font-weight:bold}
+#gold{color:#ffd54d}
+#game{display:block;width:100%;height:auto;background:#183d28;border:4px solid #52734b;border-radius:15px;touch-action:manipulation}
+#bottom{background:#20382b;border:2px solid #496b4d;border-radius:14px;padding:12px;margin-top:10px}
+#monsterList{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.monster-card{background:#344d39;color:white;border:2px solid #66815d;border-radius:12px;padding:9px 4px;min-width:0}
+.monster-card.selected{border:3px solid #ffe46b;background:#536d39;transform:translateY(-2px)}
+.monster-card:disabled{opacity:.35;cursor:not-allowed}
+.monster-card .emoji{font-size:27px;display:block}
+.monster-card small{display:block;font-size:11px;margin-top:4px;color:#e3edcf}
+#help{color:#d5e6d1;text-align:center;font-size:13px;margin:10px 0 2px}
+#actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.action{background:#527b43;color:white;padding:10px 15px;border-radius:9px}
+.action:hover{filter:brightness(1.2)}
+#mute{background:#344d39}
+.overlay{position:fixed;inset:0;background:#07130deF;display:flex;align-items:center;justify-content:center;padding:15px;z-index:5}
+.panel{background:#263f2e;border:3px solid #8db66c;border-radius:20px;padding:25px;max-width:650px;width:100%;max-height:90vh;overflow:auto;text-align:center;box-shadow:0 12px 50px #0009}
+.panel h2{color:#b5ff78;font-size:clamp(28px,6vw,43px);margin:5px}
+.panel p{line-height:1.6;color:#e2eddb}
+.primary{background:#a5e65b;color:#19301c;padding:14px 28px;border-radius:12px;font-size:18px;margin:8px}
+.primary:hover{background:#c6ff83}
+.upgrades{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:15px 0}
+.upgrade{background:#38553c;color:white;border:2px solid #6c945b;border-radius:12px;padding:13px}
+.upgrade:disabled{opacity:.4}
+.muted{color:#b9cbb8;font-size:12px}
+#message{min-height:20px;text-align:center;color:#ffe58a;font-weight:bold;margin:8px}
+@media(max-width:650px){
+ #monsterList{grid-template-columns:repeat(3,1fr)}
+ .stat{padding:7px 9px;font-size:13px}
+ #app{padding:6px}
+ .panel{padding:17px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+ <h1>⚔️ Monstermarsjen</h1>
+ <div class="stats">
+  <div class="stat">🪙 Gull: <span id="gold">150</span></div>
+  <div class="stat">🏰 Tårn: <span id="towers">0</span></div>
+  <div class="stat">👹 Hær: <span id="army">0</span></div>
+  <div class="stat">🌲 Nivå: <span id="level">1</span>/5</div>
+ </div>
+</header>
+
+<canvas id="game" width="1000" height="570"></canvas>
+
+<div id="bottom">
+ <div style="font-weight:bold;margin-bottom:9px">Velg et monster – trykk deretter på en innfallsvei!</div>
+ <div id="monsterList"></div>
+ <div id="actions">
+  <button class="action" id="mute">🔊 Lyd på</button>
+  <button class="action" id="pause">⏸ Pause</button>
+  <button class="action" id="restart">↻ Start nivå på nytt</button>
+ </div>
+ <div id="help">Velg monster og trykk på en bane i spillområdet for å sende det ut.</div>
+ <div id="message"></div>
+</div>
+</div>
+
+<div class="overlay" id="screen">
+ <div class="panel">
+  <div style="font-size:60px">👹⚔️🏰</div>
+  <h2>Monstermarsjen</h2>
+  <p>Festningen står i veien for monsterhæren din! Send skapningene dine gjennom skogen, ødelegg fiendens tårn og knus hovedfestningen.</p>
+  <p><b>Slik spiller du:</b><br>
+  1. Velg et monster nederst på skjermen.<br>
+  2. Trykk på en innfallsvei for å sende monsteret.<br>
+  3. Monsterne angriper automatisk tårnene.<br>
+  4. Tjen gull, bygg en sterkere hær og ødelegg alle tårnene!</p>
+  <p class="muted">Du vinner når alle tårnene er ødelagt. Du taper hvis du ikke har gull eller monstre igjen.</p>
+  <button class="primary" id="start">START MARSJEN!</button>
+  <p class="muted">Rekorder og oppgraderinger lagres automatisk.</p>
+ </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const W=1000,H=570;
+const $=id=>document.getElementById(id);
+
+const monsterTypes=[
+ {id:"goblin",name:"Tynn goblin",emoji:"👺",cost:25,hp:65,speed:55,damage:13,rate:.8,range:0,color:"#71df55",desc:"Billig og rask"},
+ {id:"hunter",name:"Steinjeger",emoji:"🪨",cost:55,hp:300,speed:24,damage:24,rate:1.2,range:0,color:"#a78b65",desc:"Mye liv, lokker ild"},
+ {id:"shooter",name:"Skyteodle",emoji:"🧙",cost:75,hp:90,speed:27,damage:22,rate:1.1,range:115,color:"#bb78ee",desc:"Skyter på avstand"},
+ {id:"bat",name:"Flaggermus",emoji:"🦇",cost:45,hp:45,speed:75,damage:10,rate:.65,range:0,color:"#79c9ff",desc:"Flyr over hindringer"},
+ {id:"healer",name:"Healer-ånd",emoji:"✨",cost:85,hp:100,speed:29,damage:5,rate:1.1,range:95,heal:22,color:"#ffe58b",desc:"Helbreder allierte"},
+ {id:"boss",name:"Boss-troll",emoji:"👹",cost:190,hp:850,speed:19,damage:75,rate:1.5,range:0,color:"#df6652",desc:"Enorm styrke"}
+];
+
+const towerTypes={
+ archer:{name:"Skyttertårn",emoji:"🏹",hp:180,damage:13,rate:1.05,range:210,color:"#d7b76b"},
+ cannon:{name:"Kanontårn",emoji:"💣",hp:280,damage:32,rate:2.2,range:175,color:"#9b9b9b",splash:65},
+ frost:{name:"Frys-tårn",emoji:"❄️",hp:220,damage:8,rate:1.3,range:190,color:"#7edcff",slow:true},
+ keep:{name:"Hovedtårn",emoji:"🏰",hp:650,damage:35,rate:1.1,range:250,color:"#d7d0bb"}
+};
+
+const levels=[
+ {name:"Den grønne skogen",type:"Rett bane",routes:[
+  [[40,280],[960,280]]
+ ],towers:[
+  ["archer",.28,0],["archer",.55,0],["keep",.88,0]
+ ],gold:150},
+ {name:"Den mørke dalen",type:"U-formet bane",routes:[
+  [[40,170],[260,170],[260,410],[960,410]]
+ ],towers:[
+  ["cannon",.24,0],["frost",.47,0],["archer",.72,0],["keep",.90,0]
+ ],gold:190},
+ {name:"De tre portene",type:"Flere innfallsveier",routes:[
+  [[40,125],[300,125],[430,280],[960,280]],
+  [[40,280],[300,280],[430,280],[960,280]],
+  [[40,435],[300,435],[430,280],[960,280]]
+ ],towers:[
+  ["archer",.30,0],["cannon",.50,1],["frost",.62,2],["archer",.76,0],["keep",.91,1]
+ ],gold:230},
+ {name:"Fjellfestningen",type:"Fjell og svinger",routes:[
+  [[40,110],[210,110],[340,220],[470,220],[590,380],[960,380]],
+  [[40,470],[210,470],[340,350],[470,350],[590,220],[960,220]]
+ ],towers:[
+  ["cannon",.23,0],["frost",.44,1],["archer",.58,0],["cannon",.72,1],["keep",.91,0]
+ ],gold:270},
+ {name:"Kongens siste festning",type:"Den siste marsjen",routes:[
+  [[40,100],[240,100],[370,280],[520,280],[650,130],[960,130]],
+  [[40,470],[240,470],[370,280],[520,280],[650,440],[960,440]],
+  [[40,280],[280,280],[520,280],[760,280],[960,280]]
+ ],towers:[
+  ["frost",.23,0],["cannon",.38,1],["archer",.52,2],
+  ["cannon",.68,0],["frost",.78,1],["keep",.92,2]
+ ],gold:320}
+];
+
+let saved={};
+try{saved=JSON.parse(localStorage.getItem("monstermarsjen_save")||"{}")}catch(e){}
+saved.gold=saved.gold||0;
+saved.unlocked=saved.unlocked||1;
+saved.records=saved.records||{};
+saved.upgrades=saved.upgrades||{power:0,starting:0,income:0};
+saved.muted=!!saved.muted;
+
+let gold=150,levelIndex=0,monsters=[],towers=[],projectiles=[],particles=[];
+let selected="goblin",running=false,paused=false,gameOver=false;
+let monstersUsed=0,elapsed=0,lastTime=0,spawnedCount=0;
+let soundOn=!saved.muted,levelRoutes=[],background=[];
+let messageTimer=0;
+
+function save(){
+ saved.gold=gold;
+ saved.muted=!soundOn;
+ try{localStorage.setItem("monstermarsjen_save",JSON.stringify(saved))}catch(e){}
+}
+function updateStats(){
+ $("gold").textContent=Math.floor(gold);
+ $("towers").textContent=towers.filter(t=>t.hp>0).length;
+ $("army").textContent=monsters.filter(m=>m.hp>0).length;
+ $("level").textContent=levelIndex+1;
+}
+function say(s){
+ $("message").textContent=s;
+ messageTimer=2.5;
+}
+function beep(freq=440,duration=.1,type="sine",volume=.04){
+ if(!soundOn)return;
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;
+  const a=new AC(),o=a.createOscillator(),g=a.createGain();
+  o.type=type;o.frequency.value=freq;
+  g.gain.setValueAtTime(volume,a.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001,a.currentTime+duration);
+  o.connect(g);g.connect(a.destination);
+  o.start();o.stop(a.currentTime+duration);
+  o.onended=()=>a.close();
+ }catch(e){}
+}
+function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function routePoint(route,t){
+ const pts=route.points;
+ const d=t*route.length;
+ let acc=0;
+ for(let i=1;i<pts.length;i++){
+  const a=pts[i-1],b=pts[i],len=Math.hypot(b.x-a.x,b.y-a.y);
+  if(acc+len>=d){
+   const q=(d-acc)/len;
+   return {x:a.x+(b.x-a.x)*q,y:a.y+(b.y-a.y)*q};
+  }
+  acc+=len;
+ }
+ return {...pts[pts.length-1]};
+}
+function makeRoute(points){
+ let length=0;
+ for(let i=1;i<points.length;i++)length+=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);
+ return {points:points.map(p=>({x:p[0],y:p[1]})),length};
+}
+function loadLevel(index){
+ levelIndex=index;
+ const cfg=levels[index];
+ levelRoutes=cfg.routes.map(makeRoute);
+ monsters=[];projectiles=[];particles=[];towers=[];
+ monstersUsed=0;elapsed=0;spawnedCount=0;
+ gold=cfg.gold+(saved.upgrades.starting||0)*35;
+ cfg.towers.forEach(([type,t,route])=>{
+  const p=routePoint(levelRoutes[route],t);
+  const data=towerTypes[type];
+  towers.push({
+   type,t,route,x:p.x,y:p.y,hp:data.hp*(1+index*.28),
+   maxHp:data.hp*(1+index*.28),damage:data.damage*(1+index*.12),
+   rate:data.rate,range:data.range,attack:0,level:1,shake:0,
+   upgraded:false
+  });
+ });
+ for(let i=0;i<55;i++){
+  background.push({x:Math.random()*W,y:Math.random()*H,r:2+Math.random()*5});
+ }
+ running=true;paused=false;gameOver=false;
+ $("screen").style.display="none";
+ $("pause").textContent="⏸ Pause";
+ renderMonsterButtons();updateStats();save();
+ say("Nivå "+(index+1)+": "+cfg.name+"!");
+}
+function renderMonsterButtons(){
+ const list=$("monsterList");list.innerHTML="";
+ monsterTypes.forEach(m=>{
+  const unlocked=m.id!=="boss"||levelIndex>=3||saved.unlocked>=4;
+  const b=document.createElement("button");
+  b.className="monster-card"+(selected===m.id?" selected":"");
+  b.disabled=!unlocked||gold<m.cost||gameOver;
+  b.innerHTML=`<span class="emoji">${m.emoji}</span><b>${m.name}</b><small>🪙 ${m.cost}</small><small>${m.desc}</small>`;
+  b.onclick=()=>{selected=m.id;renderMonsterButtons();say("Valgt: "+m.name);};
+  list.appendChild(b);
+ });
+}
+function spawnMonster(routeIndex){
+ if(!running||paused||gameOver)return;
+ const type=monsterTypes.find(m=>m.id===selected);
+ if(!type)return;
+ if(type.id==="boss"&&levelIndex<3&&saved.unlocked<4){say("Boss-trollet låses opp etter nivå 3!");return;}
+ if(gold<type.cost){say("Du har ikke nok gull!");return;}
+ gold-=type.cost;monstersUsed++;spawnedCount++;
+ const route=levelRoutes[routeIndex];
+ const p=routePoint(route,0);
+ const power=1+(saved.upgrades.power||0)*.13;
+ monsters.push({
+  ...type,hp:type.hp*power,maxHp:type.hp*power,
+  damage:type.damage*power,x:p.x,y:p.y,route:routeIndex,t:0,
+  attack:0,slow:0,dead:false,anim:Math.random()*6
+ });
+ beep(220,.12,"square");updateStats();renderMonsterButtons();save();
+}
+canvas.addEventListener("pointerdown",e=>{
+ const r=canvas.getBoundingClientRect();
+ const x=(e.clientX-r.left)*W/r.width;
+ const y=(e.clientY-r.top)*H/r.height;
+ let nearest=0,dist=Infinity;
+ levelRoutes.forEach((route,i)=>{
+  const p=routePoint(route,.08);
+  const d=Math.abs(p.y-y);
+  if(d<dist){dist=d;nearest=i;}
+ });
+ spawnMonster(nearest);
+});
+
+function nextTower(m){
+ return towers.filter(t=>t.hp>0&&t.route===m.route&&t.t>=m.t-.012)
+  .sort((a,b)=>a.t-b.t)[0];
+}
+function damageTower(t,amount){
+ t.hp-=amount;t.shake=.15;
+ if(t.hp<=0){
+  t.hp=0;gold+=25+levelIndex*8;
+  say(t.type==="keep"?"Hovedtårnet er ødelagt!":"Et tårn er knust! + gull");
+  burst(t.x,t.y,"#ffd65c",18);
+  beep(110,.35,"sawtooth",.07);
+  save();updateStats();
+ }
+}
+function hurtMonster(m,amount){
+ m.hp-=amount;
+ if(m.hp<=0&&!m.dead){
+  m.dead=true;burst(m.x,m.y,m.color,8);
+ }
+}
+function update(dt){
+ if(!running||paused||gameOver)return;
+ elapsed+=dt;
+ if(messageTimer>0){messageTimer-=dt;if(messageTimer<=0)$("message").textContent="";}
+ // Tårnene blir sterkere når kampen varer lenge.
+ const upgradeLevel=Math.floor(elapsed/35)+1;
+ towers.forEach(t=>{
+  if(t.hp<=0)return;
+  if(upgradeLevel>t.level){
+   t.level=upgradeLevel;
+   t.maxHp*=1.18;t.hp=Math.min(t.maxHp,t.hp*1.18);
+   t.damage*=1.25;t.range*=1.04;
+   t.upgraded=true;
+   say("Et fiendetårn har oppgradert seg!");
+   burst(t.x,t.y,"#ffb34c",12);
+  }
+ });
+ monsters.forEach(m=>{
+  if(m.dead)return;
+  m.anim+=dt*8;
+  m.attack-=dt;
+  m.slow=Math.max(0,m.slow-dt);
+  if(m.id==="healer"){
+   monsters.forEach(a=>{
+    if(a!==m&&!a.dead&&a.hp<a.maxHp&&distance(a,m)<95){
+     a.hp=Math.min(a.maxHp,a.hp+m.heal*dt);
+    }
+   });
+  }
+  const target=nextTower(m);
+  if(target){
+   const targetPos=routePoint(levelRoutes[m.route],target.t);
+   const stopDist=m.id==="shooter"||m.id==="healer"?m.range*.55:24;
+   const gap=Math.hypot(targetPos.x-m.x,targetPos.y-m.y);
+   if(gap>stopDist+5){
+    const speed=m.speed*(m.slow>0?.45:1);
+    const step=speed*dt/levelRoutes[m.route].length;
+    m.t=Math.min(target.t, m.t+step);
+    const p=routePoint(levelRoutes[m.route],m.t);
+    m.x=p.x;m.y=p.y;
+   }else if(m.attack<=0){
+    if(m.id==="shooter"){
+     projectiles.push({x:m.x,y:m.y-10,target,damage:m.damage,speed:300,color:m.color});
+    }else{
+     damageTower(target,m.damage);
+    }
+    m.attack=m.rate;
+   }
+  }else{
+   m.t=Math.min(1,m.t+m.speed*dt/levelRoutes[m.route].length);
+   const p=routePoint(levelRoutes[m.route],m.t);m.x=p.x;m.y=p.y;
+   if(m.t>=.99){
+    m.dead=true;gold+=Math.floor(18+(saved.upgrades.income||0)*5);
+    say("Et monster overlevde! + gull");
+    burst(m.x,m.y,"#ffd65c",10);save();
+   }
+  }
+ });
+ monsters=monsters.filter(m=>!m.dead);
+ towers.forEach(t=>{
+  if(t.hp<=0)return;
+  t.attack-=dt;
+  if(t.attack>0)return;
+  const targets=monsters.filter(m=>m.route===t.route&&m.hp>0&&distance(m,t)<t.range);
+  if(!targets.length)return;
+  // Steinjegeren prioriteres av tårnene.
+  targets.sort((a,b)=>(b.id==="hunter"?1:0)-(a.id==="hunter"?1:0));
+  const target=targets[0];
+  projectiles.push({x:t.x,y:t.y-15,target,damage:t.damage,speed:260,
+   color:t.type==="frost"?"#83eaff":"#ffbd66",tower:t});
+  t.attack=t.rate;
+ });
+ projectiles.forEach(p=>{
+  if(!p.target||p.target.hp<=0){p.dead=true;return;}
+  const dx=p.target.x-p.x,dy=p.target.y-p.y,d=Math.hypot(dx,dy);
+  const step=p.speed*dt;
+  if(d<step+7){
+   if(p.tower){
+    if(p.tower.type==="cannon"){
+     monsters.forEach(m=>{if(m.route===p.target.route&&distance(m,p.target)<65)hurtMonster(m,p.damage);});
+    }else{
+     hurtMonster(p.target,p.damage);
+     if(p.tower.type==="frost")p.target.slow=1.8;
+    }
+   }else damageTower(p.target,p.damage);
+   p.dead=true;
+  }else{p.x+=dx/d*step;p.y+=dy/d*step;}
+ });
+ projectiles=projectiles.filter(p=>!p.dead);
+ particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;p.vy+=45*dt;});
+ particles=particles.filter(p=>p.life>0);
+ towers.forEach(t=>t.shake=Math.max(0,t.shake-dt));
+ // Gull fra oppgraderingen gir litt ekstra inntekt over tid.
+ if(saved.upgrades.income&&Math.floor(elapsed)%12===0&&Math.floor(elapsed)!==0){
+  if(!window.lastIncome||window.lastIncome!==Math.floor(elapsed)){
+   gold+=saved.upgrades.income*2;window.lastIncome=Math.floor(elapsed);
+  }
+ }
+ if(towers.every(t=>t.hp<=0)){winLevel();return;}
+ if(gold<25&&!monsters.length){
+  const affordable=monsterTypes.some(m=>gold>=m.cost&&(m.id!=="boss"||levelIndex>=3));
+  if(!affordable){loseLevel();return;}
+ }
+ updateStats();renderMonsterButtons();
+}
+function burst(x,y,color,n){
+ for(let i=0;i<n;i++){
+  const a=Math.random()*Math.PI*2,s=35+Math.random()*130;
+  particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.4+Math.random()*.6,color});
+ }
+}
+function winLevel(){
+ if(gameOver)return;
+ gameOver=true;running=false;
+ beep(660,.25,"sine");setTimeout(()=>beep(880,.35,"sine"),180);
+ const key=String(levelIndex+1);
+ if(!saved.records[key]||monstersUsed<saved.records[key])saved.records[key]=monstersUsed;
+ saved.unlocked=Math.max(saved.unlocked,Math.min(5,levelIndex+2));
+ save();
+ if(levelIndex===4){
+  showEnd("🏆 SEIER!","Du har knust den siste festningen og vunnet Monstermarsjen!");
+ }else if(levelIndex>=1){
+  showUpgrade();
+ }else{
+  showEnd("🎉 Nivå fullført!","Alle tårnene er ødelagt! Du brukte "+monstersUsed+" monstre.",true);
+ }
+}
+function loseLevel(){
+ if(gameOver)return;
+ gameOver=true;running=false;
+ beep(100,.5,"sawtooth");
+ showEnd("💀 Du tapte!","Gullet er brukt opp, og festningen står fortsatt. Prøv en ny strategi!");
+}
+function showEnd(title,desc,hasNext=false){
+ $("screen").style.display="flex";
+ $("screen").innerHTML=`<div class="panel"><div style="font-size:55px">${title.includes("SEIER")?"🏆":"⚔️"}</div>
+ <h2>${title}</h2><p>${desc}</p>
+ <p>Monstre brukt: <b>${monstersUsed}</b><br>Rekord: <b>${saved.records[levelIndex+1]||monstersUsed}</b></p>
+ ${hasNext?'<button class="primary" id="next">Neste nivå →</button>':''}
+ <button class="primary" id="again">Spill nivået på nytt</button>
+ <button class="action" id="menu">Hovedmeny</button></div>`;
+ if(hasNext)$("next").onclick=()=>loadLevel(levelIndex+1);
+ $("again").onclick=()=>loadLevel(levelIndex);
+ $("menu").onclick=showMenu;
+}
+function showUpgrade(){
+ $("screen").style.display="flex";
+ $("screen").innerHTML=`<div class="panel">
+ <div style="font-size:45px">🛠️</div><h2>Monsterverkstedet</h2>
+ <p>Du har vunnet nivået! Bruk gullet ditt på permanente oppgraderinger før neste kamp.</p>
+ <p>Tilgjengelig gull: <b id="upgradeGold">${Math.floor(gold)}</b> 🪙</p>
+ <div class="upgrades">
+  <button class="upgrade" data-up="power">💪 Sterkere monstre<br>Pris: 100 gull<br><small>+13 % skade og liv per nivå</small></button>
+  <button class="upgrade" data-up="starting">🪙 Gullreserve<br>Pris: 80 gull<br><small>+35 startgull per nivå</small></button>
+  <button class="upgrade" data-up="income">💰 Gullinntekt<br>Pris: 120 gull<br><small>Mer gull over tid og ved overlevelse</small></button>
+  <button class="upgrade" data-up="boss">👹 Boss-troll<br>Pris: gratis<br><small>Låses opp fra nivå 4</small></button>
+ </div>
+ <p class="muted">Oppgraderingene gjelder resten av spillet og lagres.</p>
+ <button class="primary" id="next">Fortsett til neste nivå →</button>
+ </div>`;
+ document.querySelectorAll("[data-up]").forEach(b=>{
+  b.onclick=()=>{
+   const k=b.dataset.up;
+   if(k==="boss"){saved.unlocked=Math.max(saved.unlocked,4);say("Boss-trollet er låst opp!");}
+   else{
+    const cost=k==="power"?100:k==="starting"?80:120;
+    if(gold<cost){say("Du har ikke nok gull!");return;}
+    gold-=cost;saved.upgrades[k]=(saved.upgrades[k]||0)+1;
+    $("upgradeGold").textContent=Math.floor(gold);
+    say("Oppgradering kjøpt!");
+   }
+   save();updateUpgradeButtons();
+  };
+ });
+ $("next").onclick=()=>loadLevel(levelIndex+1);
+ updateUpgradeButtons();
+}
+function updateUpgradeButtons(){
+ document.querySelectorAll("[data-up]").forEach(b=>{
+  const k=b.dataset.up;
+  if(k==="boss"){b.disabled=saved.unlocked>=4;b.style.opacity=b.disabled?".5":"1";return;}
+  const cost=k==="power"?100:k==="starting"?80:120;
+  b.disabled=gold<cost;
+ });
+}
+function showMenu(){
+ running=false;paused=false;
+ $("screen").style.display="flex";
+ $("screen").innerHTML=`<div class="panel"><div style="font-size:55px">👹⚔️🏰</div>
+ <h2>Monstermarsjen</h2><p>Velkommen tilbake, monsterleder!</p>
+ <p>Nivå låst opp: ${saved.unlocked}/5</p>
+ <p class="muted">Rekorder – færrest monstre brukt:</p>
+ <p>${levels.map((l,i)=>"Nivå "+(i+1)+": "+(saved.records[i+1]||"Ingen rekord")).join("<br>")}</p>
+ <button class="primary" id="continue">Fortsett</button>
+ <button class="action" id="new">Start på nivå 1</button></div>`;
+ $("continue").onclick=()=>loadLevel(Math.min(4,saved.unlocked-1));
+ $("new").onclick=()=>loadLevel(0);
+}
+function updateUpgradeText(){}
+$("start").onclick=()=>loadLevel(0);
+$("restart").onclick=()=>loadLevel(levelIndex);
+$("pause").onclick=()=>{
+ if(!running||gameOver)return;
+ paused=!paused;
+ $("pause").textContent=paused?"▶ Fortsett":"⏸ Pause";
+ say(paused?"Spillet er satt på pause":"Marsjen fortsetter!");
+};
+$("mute").onclick=()=>{
+ soundOn=!soundOn;
+ $("mute").textContent=soundOn?"🔊 Lyd på":"🔇 Lyd av";
+ save();
+};
+$("mute").textContent=soundOn?"🔊 Lyd på":"🔇 Lyd av";
+
+function drawBackground(){
+ ctx.fillStyle="#173e29";ctx.fillRect(0,0,W,H);
+ // Skog
+ background.forEach((p,i)=>{
+  ctx.fillStyle=i%2?"#245332":"#1d482e";
+  ctx.beginPath();ctx.arc(p.x,p.y,p.r+5,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="#315e36";ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+ });
+ // Små trær og busker
+ for(let x=20;x<W;x+=85){
+  for(let y=30;y<H;y+=95){
+   if(levelRoutes.some(r=>r.points.some(p=>Math.abs(p.x-x)<80&&Math.abs(p.y-y)<65)))continue;
+   ctx.fillStyle="#102e20";ctx.beginPath();ctx.arc(x,y,13,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle="#356c3c";ctx.beginPath();ctx.arc(x-3,y-4,10,0,Math.PI*2);ctx.fill();
+  }
+ }
+}
+function drawRoutes(){
+ levelRoutes.forEach((r,i)=>{
+  ctx.lineCap="round";ctx.lineJoin="round";
+  ctx.beginPath();r.points.forEach((p,j)=>j?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+  ctx.strokeStyle="#6a563d";ctx.lineWidth=65;ctx.stroke();
+  ctx.strokeStyle="#9a8058";ctx.lineWidth=55;ctx.stroke();
+  ctx.strokeStyle="#b69b70";ctx.lineWidth=2;ctx.setLineDash([12,16]);ctx.stroke();ctx.setLineDash([]);
+  const p=routePoint(r,.04);
+  ctx.fillStyle="#d8e9a2";ctx.font="bold 14px Arial";ctx.fillText("INNGANG "+(i+1),p.x-25,p.y-42);
+ });
+}
+function drawTower(t){
+ if(t.hp<=0)return;
+ ctx.save();
+ const shake=t.shake>0?Math.sin(performance.now()/25)*t.shake*14:0;
+ ctx.translate(t.x+shake,t.y);
+ const colors={archer:"#d4a84e",cannon:"#92999c",frost:"#61c9e5",keep:"#c6c0a9"};
+ const c=colors[t.type];
+ ctx.fillStyle="#292c2c";ctx.strokeStyle="#171b1a";ctx.lineWidth=5;
+ ctx.fillRect(-21,-30,42,48);ctx.strokeRect(-21,-30,42,48);
+ ctx.fillStyle=c;ctx.fillRect(-17,-36,34,14);
+ ctx.fillStyle="#e2d7bb";ctx.fillRect(-7,-17,14,18);
+ ctx.font=t.type==="keep"?"34px Arial":"27px Arial";
+ ctx.textAlign="center";ctx.fillText(towerTypes[t.type].emoji,0,-43);
+ if(t.level>1){
+  ctx.fillStyle="#ffdf68";ctx.font="bold 13px Arial";ctx.fillText("★"+t.level,0,-60);
+ }
+ const w=58;
+ ctx.fillStyle="#311d1d";ctx.fillRect(-w/2,-69,w,7);
+ ctx.fillStyle="#65ed73";ctx.fillRect(-w/2,-69,w*clamp(t.hp/t.maxHp,0,1),7);
+ ctx.restore();
+}
+function drawMonster(m){
+ const bounce=Math.sin(m.anim)*3;
+ ctx.save();ctx.translate(m.x,m.y+bounce);
+ ctx.fillStyle="#0006";ctx.beginPath();ctx.ellipse(0,14,16,6,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=m.color;ctx.strokeStyle="#17221a";ctx.lineWidth=3;
+ ctx.beginPath();ctx.arc(0,-4,m.id==="boss"?19:13,0,Math.PI*2);ctx.fill();ctx.stroke();
+ ctx.font=m.id==="boss"?"30px Arial":"23px Arial";ctx.textAlign="center";
+ ctx.fillText(m.emoji,0,5);
+ ctx.fillStyle="#2b1717";ctx.fillRect(-14,-27,28,5);
+ ctx.fillStyle="#7eff79";ctx.fillRect(-14,-27,28*clamp(m.hp/m.maxHp,0,1),5);
+ if(m.slow>0){ctx.fillStyle="#83eaff";ctx.font="12px Arial";ctx.fillText("❄",0,-32);}
+ ctx.restore();
+}
+function draw(){
+ drawBackground();drawRoutes();
+ towers.forEach(drawTower);
+ monsters.forEach(drawMonster);
+ projectiles.forEach(p=>{
+  ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle="#fff9";ctx.lineWidth=2;ctx.stroke();
+ });
+ particles.forEach(p=>{
+  ctx.globalAlpha=clamp(p.life,0,1);ctx.fillStyle=p.color;
+  ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+ });
+ // Festningsmur
+ ctx.fillStyle="#aaa99c";ctx.strokeStyle="#484c46";ctx.lineWidth=5;
+ ctx.fillRect(950,30,38,510);ctx.strokeRect(950,30,38,510);
+ ctx.fillStyle="#77796f";
+ for(let y=40;y<535;y+=34)ctx.fillRect(950,y,38,5);
+ ctx.fillStyle="#e4e1d3";ctx.font="bold 13px Arial";ctx.textAlign="center";
+ ctx.save();ctx.translate(980,285);ctx.rotate(-Math.PI/2);ctx.fillText("FESTNINGEN",0,0);ctx.restore();
+ ctx.textAlign="left";
+ if(paused){
+  ctx.fillStyle="#06130dbb";ctx.fillRect(0,0,W,H);
+  ctx.fillStyle="white";ctx.textAlign="center";ctx.font="bold 44px Arial";
+  ctx.fillText("PAUSE",W/2,H/2);ctx.textAlign="left";
+ }
+}
+function frame(now){
+ const dt=Math.min(.04,(now-lastTime)/1000||0);
+ lastTime=now;
+ update(dt);draw();
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+updateStats();
+renderMonsterButtons();
+})();
+</script>
+</body>
+</html>
